@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>АСУ производственным конвейером</title>
+<style>
+:root{--bg:#dfe4e7;--panel:#f7f9fa;--ink:#17242e;--mute:#566772;--line:#b9c4cb;--blue:#1c5d99;--g:#1f9d55;--y:#e5a400;--r:#d23b30;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#111a21;--panel:#1a2630;--ink:#e6edf1;--mute:#9badb9;--line:#34454f;--blue:#5aa2e0;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Bahnschrift,"Segoe UI",system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:16px}
+h1{font-size:28px;line-height:1.2;margin:0}
+h2{font-size:18px;margin:0 0 8px}
+.sub{color:var(--mute);margin:2px 0 14px}
+nav,.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;padding:8px 14px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--blue)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+#estop{background:var(--r);border:4px solid var(--y);color:#fff;font-weight:700}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:12px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:0 12px}
+canvas{width:100%;display:block}
+.fsm{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin-bottom:10px}
+.fsm div{text-align:center;padding:8px;border:2px solid var(--line);border-radius:5px;color:var(--mute)}
+.fsm div.on{color:#fff;background:var(--blue);border-color:var(--blue)}
+.fsm div.on.al{background:var(--r);border-color:var(--r)}
+.fsm div.on.ok{background:var(--g);border-color:var(--g)}
+table{width:100%;border-collapse:collapse}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td+td,th+th{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+label{display:block;margin-bottom:8px}
+input[type=range]{width:100%}
+input[type=number]{width:80px;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:3px}
+#log{height:170px;overflow:auto;margin:0;padding:0;list-style:none;font-size:14px}
+#msg{margin:10px 0 0;font-weight:700;min-height:22px}
+.flow{display:grid;gap:4px;text-align:center;max-width:420px;margin:auto}
+.flow div{border:2px solid var(--blue);border-radius:6px;padding:8px}
+.flow span{color:var(--mute)}
+p{max-width:75ch}
+section{display:none}
+section.on{display:block}
+</style>
+</head>
+<body>
+<main>
+<h1>АСУ производственным конвейером</h1>
+<p class="sub">Проект 1 (тема 5). Линия фасовки готовой продукции. Выполнил: студент группы МИС-22н Жакупов Куаныш Токсанович.</p>
+<nav>
+<button class="on" data-t="sim">Пульт управления</button>
+<button data-t="res">Анализ результатов</button>
+<button data-t="set">Настройки</button>
+<button data-t="doc">О проекте</button>
+</nav>
+
+<section id="sim" class="on">
+<div class="box">
+<div class="fsm" id="fsm"></div>
+<canvas id="belt" width="1000" height="270" aria-label="Мнемосхема конвейера"></canvas>
+<p id="msg"></p>
+<div class="row">
+<button id="start">Пуск</button><button id="stop">Стоп</button><button id="estop">Аварийный стоп</button><button id="ack">Причина устранена, подтвердить</button><button id="pause">Пауза</button><button id="reset">Сброс</button>
+</div>
+</div>
+<div class="grid">
+<div class="box"><h2>Датчики</h2><table id="sens"></table></div>
+<div class="box"><h2>Исполнительные устройства</h2><table id="act"></table></div>
+<div class="box"><h2>Имитационная модель</h2>
+<label>Средний интервал подачи: <b></b> с<input type="range" id="gap" min="1" max="5" step="0.1" value="2"></label>
+<label>Доля брака: <b></b> %<input type="range" id="bad" min="2" max="10" step="1" value="5"></label>
+<label>Оператор берёт изделие раз в <b></b> с<input type="range" id="op" min="1" max="6" step="0.1" value="2.4"></label>
+<label>Нагрузка на привод: <b></b> %<input type="range" id="load" min="100" max="220" step="10" value="100"></label>
+<label>Ускорение времени: <b></b>×<input type="range" id="rate" min="1" max="10" step="1" value="2"></label>
+<div class="row"><button id="jam">Вызвать застревание</button><button id="glint">Блик на датчике</button></div>
+</div>
+<div class="box"><h2>Журнал событий</h2><ul id="log"></ul></div>
+</div>
+</section>
+
+<section id="res">
+<div class="box"><h2>Текущий прогон</h2><table id="met"></table></div>
+<div class="box"><h2>Заполнение накопителя и скорость ленты</h2>
+<canvas id="chart" width="1000" height="260" aria-label="График"></canvas>
+<p>Синяя линия показывает заполнение накопителя, зелёная — скорость ленты (% номинальной). По горизонтали — последние 5 минут модельного времени.</p></div>
+<div class="box"><h2>Постоянная скорость и автоматическое регулирование</h2>
+<p>Модель за доли секунды проигрывает 30 минут работы линии в обоих режимах с одним и тем же случайным потоком и вашими настройками. Аварии оператор подтверждает через 15 с.</p>
+<button id="cmp">Сравнить режимы</button><div class="scroll"><table id="cmpT"></table></div><p id="concl"></p></div>
+</section>
+
+<section id="set">
+<div class="box"><h2>Таблица настроек контроллера</h2>
+<p>Пороги меняются без изменения логики управления и действуют сразу.</p>
+<table id="cfgT"></table>
+<label><input type="checkbox" id="auto" checked> Автоматическое регулирование скорости по заполнению накопителя</label></div>
+</section>
+
+<section id="doc">
+<div class="box"><h2>Объект управления</h2>
+<p>Ленточный конвейер на линии фасовки. Изделия подаются из упаковочного автомата, проходят зону контроля и поступают на накопительный стол, откуда их забирает оператор. Состояние объекта: скорость ленты, число изделий, заполненность стола и температура двигателя. Возмущения: неравномерная подача, застревание упаковки и перегрев привода.</p></div>
+<div class="box"><h2>Схема взаимодействия компонентов</h2>
+<div class="flow"><div>Объект управления: конвейер</div><span>↓ состояние</span><div>Датчики</div><span>↓ сигналы (фильтр 0,2 с)</span><div>Контроллер: конечный автомат</div><span>↓ команды</span><div>Исполнительные устройства</div><span>↓ воздействие на конвейер</span><div>Имитационная модель использует данные контроллера и объекта для экспериментов</div></div></div>
+<div class="box"><h2>Алгоритмы управления</h2>
+<ol>
+<li>Накопитель заполнен более чем на 90 % — скорость 50 %; номинальная возвращается при 60 %. Два порога не дают приводу постоянно переключаться.</li>
+<li>Изделие прошло входной датчик, но за 8 с движения ленты не достигло выходного — застревание: стоп, красный сигнал, ожидание оператора.</li>
+<li>Температура выше 75 °C — скорость 70 %. Выше 90 °C — авария, повторный пуск только после остывания до 60 °C.</li>
+</ol>
+<p>Допущения модели: длина ленты 3 м, стол вмещает 20 изделий, подача синхронизирована со скоростью ленты, режим 70 % по температуре снимается при 70 °C.</p></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const L=3,CAP=20,CHECK=1.6;
+const STATES=['Остановлен','Разгон','Работа','Замедление','Авария'];
+const CFG={v:1,ramp:2,hi:90,lo:60,slow:50,tw:75,hot:70,ta:90,tr:60,jam:8};
+const NAMES={v:'Номинальная скорость, м/с',ramp:'Время разгона, с',hi:'Верхний порог накопителя, %',lo:'Нижний порог накопителя, %',slow:'Скорость при заполнении, %',tw:'Порог перегрева, °C',hot:'Скорость при перегреве, %',ta:'Аварийная температура, °C',tr:'Температура повторного пуска, °C',jam:'Время контроля застревания, с'};
+const P={gap:2,bad:5,op:2.4,load:100,rate:2,auto:true};
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const exp=(r,m)=>-Math.log(1-r())*m;
+function make(seed,auto,quiet){
+ const r=rng(seed),o=rng(seed+1);
+ return{r,o,auto,quiet,t:0,state:0,s:0,items:[],table:0,temp:25,next:1,opT:exp(o,P.op),cause:'',estop:false,full:false,overT:false,started:false,
+ push:0,pIn:0,pOut:0,glint:0,sens:{v:0,fill:0,temp:25},tv:0,tf:0,tt:0,
+ m:{out:0,bad:0,down:0,stops:0,slow:0,fill:0,time:0,hold:0},hist:[],th:0,log:[]};
+}
+function note(S,text){if(S.quiet)return;const s=Math.floor(S.t);S.log.unshift(`${String(s/60|0).padStart(2,'0')}:${String(s%60).padStart(2,'0')} ${text}`);S.log.length=Math.min(S.log.length,60);S.dirty=true}
+function set(S,n){if(S.state!==n){S.state=n;note(S,'Состояние: '+STATES[n])}}
+function alarm(S,cause,text){if(S.state===4)return;S.cause=cause;S.m.stops++;S.s=0;set(S,4);note(S,text)}
+function start(S){if(S.state===0){S.started=true;set(S,1)}}
+function stop(S){if(S.state>0&&S.state<4){S.stopping=true;set(S,3)}}
+function ack(S){
+ if(S.state!==4)return;
+ if(S.cause==='hot'&&S.temp>CFG.tr){note(S,`Отказ: двигатель ещё не остыл до ${CFG.tr} °C`);return}
+ if(S.cause==='jam')S.items=S.items.filter(i=>!i.stuck);
+ S.estop=false;S.cause='';S.stopping=false;set(S,0);note(S,'Причина устранена, оператор подтвердил');
+}
+function step(S,dt){
+ S.t+=dt;
+ // опрос датчиков с заданным периодом
+ if((S.tv+=dt)>=.1){S.tv=0;S.sens.v=S.s*CFG.v}
+ if((S.tf+=dt)>=.5){S.tf=0;S.sens.fill=S.table/CAP*100}
+ if((S.tt+=dt)>=1){S.tt=0;S.sens.temp=S.temp}
+ const x=S.sens;
+ if(S.auto){if(x.fill>CFG.hi&&!S.full){S.full=true;note(S,'Накопитель заполняется, скорость снижена')}if(S.full&&x.fill<=CFG.lo){S.full=false;note(S,'Накопитель освободился')}}else S.full=false;
+ if(x.temp>CFG.tw&&!S.overT){S.overT=true;note(S,'Перегрев двигателя, скорость снижена')}
+ if(x.temp<CFG.tw-5)S.overT=false;
+ if(x.temp>CFG.ta&&S.state<4&&S.state>0)alarm(S,'hot','Авария: критическая температура');
+ if(S.state>0&&S.state<4){
+  let goal=S.stopping?0:Math.min(1,S.full?CFG.slow/100:1,S.overT?CFG.hot/100:1);
+  const d=dt/Math.max(CFG.ramp,.1);
+  if(S.s<goal-1e-9){S.s=Math.min(goal,S.s+d);set(S,1)}
+  else if(S.s>goal+1e-9){S.s=Math.max(goal,S.s-d);set(S,3)}
+  else if(goal===0){S.stopping=false;set(S,0)}
+  else set(S,2);
+ }
+ S.temp+=(25+48*P.load/100*S.s-S.temp)*dt/25;
+ const v=S.s*CFG.v;
+ // подача из упаковочного автомата
+ S.next-=dt*S.s;
+ if(S.next<=0){const last=S.items[S.items.length-1];
+  if(!last||last.x>.22){S.items.push({x:0,bad:S.r()<P.bad/100,age:0,stuck:false});S.next=Math.max(.3,exp(S.r,P.gap));S.pIn=.25}}
+ let limit=1e9,holding=false;
+ S.items=S.items.filter(i=>{
+  if(i.stuck){if(v>0)i.age+=dt;if(i.age>CFG.jam)alarm(S,'jam','Авария: застревание изделия');limit=i.x-.2;return true}
+  const want=i.x+v*dt,nx=Math.max(i.x,Math.min(want,limit,L)),queued=nx<want-1e-9;
+  if(i.bad&&i.x<CHECK&&nx>=CHECK){S.push=.3;S.m.bad++;return false}
+  i.x=nx;if(v>0&&!queued)i.age+=dt;
+  if(i.age>CFG.jam)alarm(S,'jam','Авария: изделие не дошло до выхода');
+  if(i.x>=L){S.pOut=.25;if(S.table<CAP){S.table++;S.m.out++;return false}holding=true}
+  limit=i.x-.2;return true});
+ S.holding=holding;
+ if(S.table>0&&(S.opT-=dt)<=0){S.table--;S.opT=Math.max(.3,P.op*(.6+.8*S.o()))}
+ S.push-=dt;S.pIn-=dt;S.pOut-=dt;S.glint-=dt;
+ if(S.started){const m=S.m;m.time+=dt;m.fill+=S.table/CAP*100*dt;if(S.state===0||S.state===4)m.down+=dt;else if(S.s<.99&&(S.full||S.overT))m.slow+=dt;if(holding)m.hold+=dt;
+  if(!S.quiet&&(S.th+=dt)>=1){S.th=0;S.hist.push([S.table/CAP*100,S.s*100]);if(S.hist.length>300)S.hist.shift()}}
+}
+function metrics(S){const m=S.m,T=m.time||1;return[
+ ['Производительность, изделий/мин',(m.out/T*60).toFixed(1)],['Выпущено годных изделий',m.out],['Сброшено брака',m.bad],
+ ['Суммарное время простоев, с',m.down.toFixed(0)],['Аварийных остановок',m.stops],['Работа на сниженной скорости, %',(m.slow/T*100).toFixed(1)],
+ ['Среднее заполнение накопителя, %',(m.fill/T).toFixed(1)],['Стопор удерживал изделия, с',m.hold.toFixed(0)]]}
+let S=make(7,true),paused=false;
+const C=$('belt').getContext('2d');
+function box(c,x,y,w,h,f){C.fillStyle=f;C.fillRect(x,y,w,h)}
+function text(t,x,y){C.fillStyle=getComputedStyle(document.body).color;C.fillText(t,x,y)}
+function draw(){
+ C.clearRect(0,0,1000,270);C.font='15px Bahnschrift,sans-serif';C.textAlign='center';
+ const X=x=>90+x/L*620;
+ box(C,20,60,70,120,'#6c7f8c');text('Автомат',55,200);
+ box(C,90,150,620,30,'#2b353c');
+ const off=(S.phase=(S.phase||0)+(paused?0:S.s*P.rate*2))%31;
+ for(let x=90+off;x<705;x+=31)box(C,x,152,3,26,'#66757f');
+ [100,700].forEach(x=>{C.beginPath();C.arc(x,165,20,0,7);C.fillStyle='#8a9aa5';C.fill()});
+ S.items.forEach(i=>{const x=X(i.x)-13;box(C,x,122,26,28,i.stuck?'#d23b30':i.bad?'#8b4fb3':'#c98b45');box(C,x+11,122,4,28,'#f0d9b5')});
+ [[0.12,S.pIn,'Вход'],[2.9,S.pOut,'Выход']].forEach(([p,on,n],k)=>{const x=X(p);box(C,x-2,70,4,40,'#8a9aa5');box(C,x-8,108,16,12,on>0||(k===0&&S.glint>0)?'#1f9d55':'#66757f');text(n,x,62)});
+ const px=X(CHECK);box(C,px-14,45,28,40,'#1c5d99');box(C,px-4,85,8,S.push>0?55:15,'#8a9aa5');text('Толкатель брака',px,32);
+ box(C,X(L)+6,S.full||S.table>=CAP?108:180,7,42,S.table>=CAP?'#d23b30':'#8a9aa5');
+ box(C,730,180,170,10,'#6c7f8c');
+ for(let k=0;k<S.table;k++)box(C,735+(k%5)*33,160-(k/5|0)*22,28,19,'#c98b45');
+ text(`Накопитель ${Math.round(S.table/CAP*100)} %`,815,212);
+ const lamps=[['#d23b30',S.state===4],['#e5a400',S.state===1||S.state===3||(S.state===2&&(S.full||S.overT))],['#1f9d55',S.state===2&&!S.full&&!S.overT]];
+ lamps.forEach(([c,on],k)=>{C.globalAlpha=on?1:.18;box(C,940,40+k*34,30,30,c)});C.globalAlpha=1;box(C,952,142,6,48,'#8a9aa5');
+ text(`Скорость ${S.sens.v.toFixed(2)} м/с`,400,225);text(`Двигатель ${S.sens.temp.toFixed(1)} °C`,400,250);
+}
+const rows=a=>a.map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+function ui(){
+ [...$('fsm').children].forEach((d,i)=>d.className=i===S.state?'on'+(i===4?' al':i===2?' ok':''):'');
+ $('sens').innerHTML=rows([['Фотодатчик на входе (20 мс)',S.pIn>0?'изделие':'свободно'],['Фотодатчик на выходе (20 мс)',S.pOut>0?'изделие':'свободно'],['Энкодер (100 мс)',S.sens.v.toFixed(2)+' м/с'],['Уровень накопителя (500 мс)',S.sens.fill.toFixed(0)+' %'],['Термодатчик (1 с)',S.sens.temp.toFixed(1)+' °C'],['Кнопка аварийного стопа',S.estop?'нажата':'отпущена'],['Изделий на ленте',S.items.length]]);
+ $('act').innerHTML=rows([['Частотный преобразователь',Math.round(S.s*100)+' %'],['Пневмотолкатель',S.push>0?'сброс брака':'в покое'],['Стопор',S.holding?'удерживает':S.table>=CAP?'поднят':'опущен'],['Сигнальная колонна',S.state===4?'красный':S.state===0?'выключена':S.state!==2||S.full||S.overT?'жёлтый':'зелёный']]);
+ $('msg').textContent=S.state===4?{jam:'Застревание: уберите изделие и подтвердите.',hot:`Перегрев: дождитесь ${CFG.tr} °C и подтвердите.`,estop:'Нажат аварийный стоп: устраните причину и подтвердите.'}[S.cause]:S.state===0?'Конвейер остановлен. Нажмите «Пуск».':'';
+ $('met').innerHTML=rows(metrics(S));
+ if(S.dirty){$('log').innerHTML=S.log.map(l=>`<li>${l}</li>`).join('');S.dirty=false}
+ const c=$('chart').getContext('2d');c.clearRect(0,0,1000,260);c.font='14px sans-serif';
+ [0,50,100].forEach(v=>{const y=240-v*2.2;c.fillStyle='#8a9aa5';c.fillRect(40,y,960,1);c.fillText(v+'%',2,y+4)});
+ ['#3b82c4','#1f9d55'].forEach((col,k)=>{c.strokeStyle=col;c.lineWidth=3;c.beginPath();S.hist.forEach((h,i)=>c[i?'lineTo':'moveTo'](40+i*3.2,240-h[k]*2.2));c.stroke()});
+}
+function run(auto){
+ const M=make(42,auto,true);start(M);let wait=0;
+ for(let i=0;i<36000;i++){step(M,.05);
+  if(M.state===4){if((wait+=.05)>15){ack(M)}}else{wait=0;if(M.state===0)start(M)}}
+ return M;
+}
+$('cmp').onclick=()=>{
+ const a=run(false),b=run(true),A=metrics(a),B=metrics(b);
+ $('cmpT').innerHTML='<tr><th>Показатель за 30 мин</th><th>Постоянная</th><th>Автоматическая</th></tr>'+A.map((r,i)=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${B[i][1]}</td></tr>`).join('');
+ const d=a.m.hold-b.m.hold;
+ $('concl').textContent=d>5?`Вывод: регулирование сократило удержание изделий стопором на ${d.toFixed(0)} с, то есть стол переполняется реже.`:'Вывод: при этих настройках стол почти не переполняется, поэтому режимы различаются мало. Увеличьте интервал оператора и повторите.';
+};
+$('fsm').innerHTML=STATES.map(s=>`<div>${s}</div>`).join('');
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>document.querySelectorAll('nav button,section').forEach(e=>e.classList.toggle('on',e===b||e.id===b.dataset.t)));
+['gap','bad','op','load','rate'].forEach(k=>{const e=$(k),out=e.parentNode.querySelector('b');(e.oninput=()=>{P[k]=+e.value;out.textContent=e.value})()});
+$('cfgT').innerHTML=Object.keys(CFG).map(k=>`<tr><td>${NAMES[k]}</td><td><input type="number" min="0.1" step="any" value="${CFG[k]}" data-k="${k}" aria-label="${NAMES[k]}"></td></tr>`).join('');
+$('cfgT').onchange=e=>{const k=e.target.dataset.k,v=+e.target.value;if(v>0)CFG[k]=v;else e.target.value=CFG[k]};
+$('auto').onchange=e=>{S.auto=P.auto=e.target.checked};
+$('start').onclick=()=>start(S);
+$('stop').onclick=()=>stop(S);
+$('estop').onclick=()=>{S.estop=true;alarm(S,'estop','Авария: нажат аварийный стоп')};
+$('ack').onclick=()=>ack(S);
+$('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Продолжить':'Пауза'};
+$('reset').onclick=()=>{S=make(Date.now()|0,P.auto);$('log').innerHTML=''};
+$('jam').onclick=()=>{const i=S.items.find(i=>i.x<2.6&&!i.stuck);if(i){i.stuck=true;i.age=0;note(S,'Модель: изделие застряло')}else note(S,'Нет подходящего изделия на ленте')};
+$('glint').onclick=()=>{S.glint=.08;note(S,'Импульс 0,08 с отброшен фильтром (меньше 0,2 с)')};
+let prev=performance.now(),acc=0,u=0;
+function loop(now){
+ const d=Math.min((now-prev)/1000,.1);prev=now;
+ if(!paused){acc+=d*P.rate;while(acc>=.02){step(S,.02);acc-=.02}}
+ draw();if((u+=d)>.2){u=0;ui()}
+ requestAnimationFrame(loop);
+}
+ui();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
